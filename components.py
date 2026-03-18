@@ -29,7 +29,7 @@ def display_sidebar():
         st.markdown("## 利用目的")
 
         st.session_state.mode = st.radio(
-            label="",
+            label="利用目的",
             options=[ct.ANSWER_MODE_1, ct.ANSWER_MODE_2],
             label_visibility="collapsed"
         )
@@ -86,7 +86,7 @@ def display_conversation_log():
                         icon = utils.get_source_icon(message['content']['main_file_path'])
                         # 参照元ドキュメントのページ番号が取得できた場合にのみ、ページ番号を表示
                         if "main_page_number" in message["content"]:
-                            st.success(f"{message['content']['main_file_path']}", icon=icon)
+                            st.success(f"{message['content']['main_file_path']}（ページNo.{message['content']['main_page_number']}）",icon=icon)
                         else:
                             st.success(f"{message['content']['main_file_path']}", icon=icon)
                         
@@ -103,7 +103,7 @@ def display_conversation_log():
                                 icon = utils.get_source_icon(sub_choice['source'])
                                 # 参照元ドキュメントのページ番号が取得できた場合にのみ、ページ番号を表示
                                 if "page_number" in sub_choice:
-                                    st.info(f"{sub_choice['source']}", icon=icon)
+                                    st.info(f"{sub_choice['source']}（ページNo.{sub_choice['page_number']}）", icon=icon)
                                 else:
                                     st.info(f"{sub_choice['source']}", icon=icon)
                     # ファイルのありかの情報が取得できなかった場合、LLMからの回答のみ表示
@@ -112,23 +112,28 @@ def display_conversation_log():
                 
                 # 「社内問い合わせ」の場合の表示処理
                 else:
-                    # LLMからの回答を表示
-                    st.markdown(message["content"]["answer"])
+                    
+                    if "hr_list_text" in message["content"]:
+                        st.markdown("### 人事部の従業員一覧")
+                        st.markdown(message["content"]["hr_list_text"], unsafe_allow_html=True)
 
-                    # 参照元のありかを一覧表示
-                    if "file_info_list" in message["content"]:
-                        # 区切り線の表示
-                        st.divider()
-                        # 「情報源」の文字を太字で表示
-                        st.markdown(f"##### {message['content']['message']}")
-                        # ドキュメントのありかを一覧表示
-                        for file_info in message["content"]["file_info_list"]:
-                            # 参照元のありかに応じて、適したアイコンを取得
-                            icon = utils.get_source_icon(file_info)
-                            st.info(file_info, icon=icon)
+                    else:
+                        # LLMからの回答を表示
+                        st.markdown(message["content"]["answer"])
+
+                        # 参照元のありかを一覧表示
+                        if "file_info_list" in message["content"]:
+                            st.divider()
+                            st.markdown(f"##### {message['content']['message']}")
+
+                            for file_info in message["content"]["file_info_list"]:
+                                icon = utils.get_source_icon(file_info)
+                                st.info(file_info, icon=icon)
 
 
 def display_search_llm_response(llm_response):
+
+
     """
     「社内文書検索」モードにおけるLLMレスポンスを表示
 
@@ -156,9 +161,9 @@ def display_search_llm_response(llm_response):
         # ページ番号が取得できた場合のみ、ページ番号を表示（ドキュメントによっては取得できない場合がある）
         if "page" in llm_response["context"][0].metadata:
             # ページ番号を取得
-            main_page_number = llm_response["context"][0].metadata["page"]
+            main_page_number = llm_response["context"][0].metadata["page"] + 1
             # 「メインドキュメントのファイルパス」と「ページ番号」を表示
-            st.success(f"{main_file_path}", icon=icon)
+            st.success(f"{main_file_path}（ページNo.{main_page_number}）", icon=icon)
         else:
             # 「メインドキュメントのファイルパス」を表示
             st.success(f"{main_file_path}", icon=icon)
@@ -191,7 +196,7 @@ def display_search_llm_response(llm_response):
             # ページ番号が取得できない場合のための分岐処理
             if "page" in document.metadata:
                 # ページ番号を取得
-                sub_page_number = document.metadata["page"]
+                sub_page_number = document.metadata["page"] + 1
                 # 「サブドキュメントのファイルパス」と「ページ番号」の辞書を作成
                 sub_choice = {"source": sub_file_path, "page_number": sub_page_number}
             else:
@@ -214,7 +219,7 @@ def display_search_llm_response(llm_response):
                 # ページ番号が取得できない場合のための分岐処理
                 if "page_number" in sub_choice:
                     # 「サブドキュメントのファイルパス」と「ページ番号」を表示
-                    st.info(f"{sub_choice['source']}", icon=icon)
+                    st.info(f"{sub_choice['source']}（ページNo.{sub_choice['page_number']}）", icon=icon)
                 else:
                     # 「サブドキュメントのファイルパス」を表示
                     st.info(f"{sub_choice['source']}", icon=icon)
@@ -265,6 +270,38 @@ def display_contact_llm_response(llm_response):
     Returns:
         LLMからの回答を画面表示用に整形した辞書データ
     """
+    user_input = llm_response.get("input", "")
+
+    if "人事部" in user_input and "従業員" in user_input:
+        csv_path = "./data/社員について/社員名簿.csv"
+        hr_dataframe = utils.get_hr_employees_dataframe(csv_path)
+        hr_html = f"""
+        <div style='overflow-x:auto; white-space:nowrap;'>
+        <style>
+        table {{
+            text-align: center;
+        }}
+        th {{
+            text-align: center !important;
+        }}
+        td {{
+            text-align: center !important;
+        }}
+        </style>
+        {hr_dataframe.to_html(index=False)}
+        </div>
+        """
+
+        st.markdown("### 人事部の従業員一覧")
+        st.markdown(hr_html, unsafe_allow_html=True)
+
+        content = {}
+        content["mode"] = ct.ANSWER_MODE_2
+        content["answer"] = "人事部の従業員一覧を表示しました。"
+        content["hr_list_text"] = hr_html
+        return content
+
+
     # LLMからの回答を表示
     st.markdown(llm_response["answer"])
 
@@ -292,9 +329,9 @@ def display_contact_llm_response(llm_response):
             # ページ番号が取得できた場合のみ、ページ番号を表示（ドキュメントによっては取得できない場合がある）
             if "page" in document.metadata:
                 # ページ番号を取得
-                page_number = document.metadata["page"]
+                page_number = document.metadata["page"] + 1
                 # 「ファイルパス」と「ページ番号」
-                file_info = f"{file_path}"
+                file_info = f"{file_path}（ページNo.{page_number}）"
             else:
                 # 「ファイルパス」のみ
                 file_info = f"{file_path}"

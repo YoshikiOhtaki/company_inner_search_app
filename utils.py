@@ -14,6 +14,7 @@ from langchain_openai import ChatOpenAI
 from langchain.chains import create_history_aware_retriever, create_retrieval_chain
 from langchain.chains.combine_documents import create_stuff_documents_chain
 import constants as ct
+import pandas as pd
 
 
 ############################################################
@@ -110,7 +111,80 @@ def get_llm_response(chat_message):
 
     # LLMへのリクエストとレスポンス取得
     llm_response = chain.invoke({"input": chat_message, "chat_history": st.session_state.chat_history})
+    llm_response["input"] = chat_message
     # LLMレスポンスを会話履歴に追加
-    st.session_state.chat_history.extend([HumanMessage(content=chat_message), llm_response["answer"]])
+    st.session_state.chat_history.extend([HumanMessage(content=chat_message),AIMessage(content=llm_response["answer"])])
+
 
     return llm_response
+
+
+def get_hr_employees_dataframe(csv_path):
+    """
+    社員名簿.csv から人事部の従業員情報をDataFrameで取得する
+
+    Args:
+        csv_path: CSVファイルパス
+
+    Returns:
+        人事部の従業員情報のみを含むDataFrame
+    """
+    # CSV読み込み
+    dataframe = pd.read_csv(csv_path)
+
+    # 人事部のみ抽出
+    hr_dataframe = dataframe[dataframe["部署"] == "人事部"].copy()
+
+    # 表示したいカラムを整理
+    display_columns = [
+        "社員ID",
+        "氏名（フルネーム）",
+        "性別",
+        "生年月日",
+        "年齢",
+        "メールアドレス",
+        "従業員区分",
+        "入社日",
+        "部署",
+        "役職"
+    ]
+
+    hr_dataframe = hr_dataframe[display_columns]
+
+    return hr_dataframe
+
+
+def convert_dataframe_to_scroll_text(dataframe):
+    """
+    DataFrameを横スクロール表示しやすいテキストに変換する
+
+    Args:
+        dataframe: 表示対象のDataFrame
+
+    Returns:
+        ヘッダー行付きの文字列
+    """
+
+    # ヘッダー行（1行目）
+    header = "社員ID / 氏名 / 性別 / 生年月日 / 年齢 / メールアドレス / 従業員区分 / 入社日 / 部署 / 役職"
+
+    lines = []
+
+    # 各行を「1行テキスト」に変換
+    for _, row in dataframe.iterrows():
+        line = (
+            f"{row['社員ID']} / "
+            f"{row['氏名（フルネーム）']} / "
+            f"{row['性別']} / "
+            f"{row['生年月日']} / "
+            f"{row['年齢']} / "
+            f"{row['メールアドレス']} / "
+            f"{row['従業員区分']} / "
+            f"{row['入社日']} / "
+            f"{row['部署']} / "
+            f"{row['役職']}"
+        )
+        lines.append(line)
+
+    # ヘッダー + 本文を結合
+    return header + "\n" + "\n".join(lines)

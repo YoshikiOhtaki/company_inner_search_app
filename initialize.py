@@ -13,12 +13,13 @@ import sys
 import unicodedata
 from dotenv import load_dotenv
 import streamlit as st
-from docx import Document
 from langchain_community.document_loaders import WebBaseLoader
 from langchain.text_splitter import CharacterTextSplitter
 from langchain_openai import OpenAIEmbeddings
 from langchain_community.vectorstores import Chroma
 import constants as ct
+import csv
+from langchain_core.documents import Document
 
 
 ############################################################
@@ -199,6 +200,88 @@ def recursive_file_check(path, docs_all):
         file_load(path, docs_all)
 
 
+def load_employee_csv_as_single_document(path):
+    """
+    社員名簿.csv を1つのDocumentに統合して読み込む
+
+    Args:
+        path: CSVファイルパス
+
+    Returns:
+        Documentを1件だけ含むリスト
+    """
+    rows = []
+
+    with open(path, "r", encoding="utf-8-sig", newline="") as csv_file:
+        reader = csv.DictReader(csv_file)
+        for row in reader:
+            rows.append(row)
+
+    # 部署ごとの人数サマリーを作成
+    department_count = {}
+    department_members = {}
+
+    for row in rows:
+        department = row.get("部署", "")
+        employee_id = row.get("社員ID", "")
+        full_name = row.get("氏名（フルネーム）", "")
+
+        department_count[department] = department_count.get(department, 0) + 1
+        department_members.setdefault(department, []).append(f"{employee_id}:{full_name}")
+
+    department_summary_lines = []
+    for department, count in department_count.items():
+        members = "、".join(department_members[department])
+        department_summary_lines.append(
+            f"部署サマリー: 部署は{department}、所属人数は{count}人、所属社員は {members}"
+        )
+
+    # 1人1行の構造化テキスト
+    employee_lines = []
+    for row in rows:
+        employee_line = (
+            f"社員レコード | "
+            f"社員ID: {row.get('社員ID', '')} | "
+            f"氏名: {row.get('氏名（フルネーム）', '')} | "
+            f"性別: {row.get('性別', '')} | "
+            f"生年月日: {row.get('生年月日', '')} | "
+            f"年齢: {row.get('年齢', '')} | "
+            f"メールアドレス: {row.get('メールアドレス', '')} | "
+            f"従業員区分: {row.get('従業員区分', '')} | "
+            f"入社日: {row.get('入社日', '')} | "
+            f"部署: {row.get('部署', '')} | "
+            f"役職: {row.get('役職', '')} | "
+            f"スキルセット: {row.get('スキルセット', '')} | "
+            f"保有資格: {row.get('保有資格', '')} | "
+            f"大学名: {row.get('大学名', '')} | "
+            f"学部・学科: {row.get('学部・学科', '')} | "
+            f"卒業年月日: {row.get('卒業年月日', '')}"
+        )
+        employee_lines.append(employee_line)
+
+    combined_text = (
+        "これは社員名簿の一覧情報です。\n"
+        "一覧・抽出・部署別検索・役職別検索に使うデータです。\n"
+        "ユーザーが『〇〇部に所属している従業員を一覧化して』と質問した場合は、"
+        "部署列を使って一致する社員を全員抽出してください。\n"
+        "該当社員を省略せず、文脈に存在しない社員を混ぜてはいけません。\n\n"
+        "【部署別サマリー】\n"
+        + "\n".join(department_summary_lines)
+        + "\n\n【社員一覧】\n"
+        + "\n".join(employee_lines)
+    )
+
+    return [
+        Document(
+            page_content=combined_text,
+            metadata={
+                "source": path,
+                "file_name": os.path.basename(path),
+                "data_type": "employee_master_aggregated"
+            }
+        )
+    ]
+
 def file_load(path, docs_all):
     """
     ファイル内のデータ読み込み
@@ -212,9 +295,12 @@ def file_load(path, docs_all):
     # ファイル名（拡張子を含む）を取得
     file_name = os.path.basename(path)
 
-    # 想定していたファイル形式の場合のみ読み込む
+    if file_extension == ".csv" and file_name == "社員名簿.csv":
+        docs = load_employee_csv_as_single_document(path)
+        docs_all.extend(docs)
+        return
+
     if file_extension in ct.SUPPORTED_EXTENSIONS:
-        # ファイルの拡張子に合ったdata loaderを使ってデータ読み込み
         loader = ct.SUPPORTED_EXTENSIONS[file_extension](path)
         docs = loader.load()
         docs_all.extend(docs)
